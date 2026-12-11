@@ -33,25 +33,22 @@ class ProductsImport implements ToCollection, WithHeadingRow, WithValidation
 
             $brandId = null;
             if (! empty($row['brand'])) {
-                $brand = Brand::firstOrCreate(
-                    ['slug' => Str::slug($row['brand'])],
-                    ['name' => $row['brand'], 'is_active' => true]
-                );
-                $brandId = $brand->id;
+                $brandId = $this->findOrCreateByName(Brand::class, (string) $row['brand']);
             }
 
             $categoryId = null;
             if (! empty($row['category'])) {
-                $category = Category::firstOrCreate(
-                    ['slug' => Str::slug($row['category'])],
-                    ['name' => $row['category'], 'is_active' => true]
-                );
-                $categoryId = $category->id;
+                $categoryId = $this->findOrCreateByName(Category::class, (string) $row['category']);
             }
+
+            $existing = Product::withTrashed()->where('sku', $sku)->first();
 
             $data = [
                 'name' => $name,
-                'slug' => ! empty($row['slug']) ? Str::slug($row['slug']) : Str::slug($name),
+                'slug' => $this->uniqueProductSlug(
+                    $this->slugBase($row['slug'] ?? null, $name),
+                    $existing?->id
+                ),
                 'product_code' => $row['product_code'] ?? null,
                 'brand_id' => $brandId,
                 'category_id' => $categoryId,
@@ -72,8 +69,6 @@ class ProductsImport implements ToCollection, WithHeadingRow, WithValidation
                 'is_active' => $this->bool($row['is_active'] ?? 1),
             ];
 
-            $existing = Product::withTrashed()->where('sku', $sku)->first();
-
             if ($existing) {
                 if ($existing->trashed()) {
                     $existing->restore();
@@ -82,12 +77,6 @@ class ProductsImport implements ToCollection, WithHeadingRow, WithValidation
                 $this->updated++;
             } else {
                 $data['sku'] = $sku;
-                // Ensure unique slug
-                $baseSlug = $data['slug'];
-                $i = 1;
-                while (Product::where('slug', $data['slug'])->exists()) {
-                    $data['slug'] = $baseSlug.'-'.$i++;
-                }
                 Product::create($data);
                 $this->created++;
             }
@@ -114,5 +103,63 @@ class ProductsImport implements ToCollection, WithHeadingRow, WithValidation
         }
 
         return (float) $value;
+    }
+
+    /**
+     * Soft-deleted rows still occupy the unique index, so a lookup that
+     * ignores them lets create() and update() throw a query exception.
+     */
+    protected function uniqueProductSlug(string $base, ?int $ignoreId = null): string
+    {
+        $slug = $base;
+        $suffix = 1;
+
+        while (
+            Product::withTrashed()
+                ->where('slug', $slug)
+                ->when($ignoreId, fn ($query) => $query->whereKeyNot($ignoreId))
+                ->exists()
+        ) {
+            $slug = $base.'-'.$suffix;
+            $suffix++;
+        }
+
+        return $slug;
+    }
+
+    protected function slugBase(mixed $slug, string $name): string
+    {
+        $base = Str::slug((string) (! empty($slug) ? $slug : $name));
+
+        return $base !== '' ? $base : 'product';
+    }
+
+    /**
+     * @param  class-string<Brand|Category>  $modelClass
+     */
+    protected function findOrCreateByName(string $modelClass, string $name): int
+    {
+        $base = Str::slug($name);
+        if ($base === '') {
+            $base = 'item';
+        }
+
+        $live = $modelClass::query()->where('slug', $base)->first();
+        if ($live) {
+            return $live->id;
+        }
+
+        $slug = $base;
+        $suffix = 1;
+        while ($modelClass::withTrashed()->where('slug', $slug)->exists()) {
+            $slug = $base.'-'.$suffix;
+            $suffix++;
+        }
+
+        return $modelClass::create([
+            'name' => $name,
+            'slug' => $slug,
+            'is_active' => true,
+        ])->id;
     }
 }
