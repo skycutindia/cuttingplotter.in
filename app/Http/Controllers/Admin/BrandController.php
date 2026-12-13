@@ -25,6 +25,8 @@ class BrandController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $this->ignoreEmptyFileInputs($request, 'logo', 'banner');
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -60,6 +62,8 @@ class BrandController extends Controller
 
     public function update(Request $request, Brand $brand): RedirectResponse
     {
+        $this->ignoreEmptyFileInputs($request, 'logo', 'banner');
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',

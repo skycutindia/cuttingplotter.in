@@ -27,6 +27,8 @@ class CategoryController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $this->ignoreEmptyFileInputs($request, 'image');
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'parent_id' => 'nullable|exists:categories,id',
@@ -60,6 +62,8 @@ class CategoryController extends Controller
 
     public function update(Request $request, Category $category): RedirectResponse
     {
+        $this->ignoreEmptyFileInputs($request, 'image');
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'parent_id' => 'nullable|exists:categories,id',

@@ -77,6 +77,8 @@ class BannerController extends Controller
 
     protected function validateBanner(Request $request): array
     {
+        $this->ignoreEmptyFileInputs($request, 'image', 'mobile_image');
+
         return $request->validate([
             'title' => 'required|string|max:255',
             'location' => 'required|string|max:50',
